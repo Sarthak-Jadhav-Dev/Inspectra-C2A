@@ -283,3 +283,16 @@ export interface ByokRuntimePayload {
   apiKey: string;
   baseUrl?: string;
 }
+
+export interface TelegramStatus {
+  configured: boolean;
+  enabled: boolean;
+  running: boolean;
+  botUsername: string | null;
+  ownerChatId: string | null;
+  tokenPreview: string | null;
+  activeProjectId: string | null;
+  lastError: string | null;
+  lastActiveAt: string | null;
+  startedAt: string | null;
+}

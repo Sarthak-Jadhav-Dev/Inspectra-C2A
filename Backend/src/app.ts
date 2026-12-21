@@ -8,6 +8,7 @@ import { chatsRouter } from "./routes/chats.ts";
 import { engineProxyRouter } from "./routes/engineProxy.ts";
 import { keysRouter } from "./routes/keys.ts";
 import { projectsRouter } from "./routes/projects.ts";
+import { telegramRouter } from "./routes/telegram.ts";
 
 export function createApp() {
   const app = express();
@@ -37,6 +38,7 @@ export function createApp() {
   app.use("/api/projects", projectsRouter);
   app.use("/api/chats", chatsRouter);
   app.use("/api/keys", keysRouter);
+  app.use("/api/telegram", telegramRouter);
 
   // Authenticated JWT proxy to Engine module
   app.use("/api/engine", engineProxyRouter);

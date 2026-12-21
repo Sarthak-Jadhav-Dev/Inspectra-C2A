@@ -25,6 +25,7 @@ import {
 import { DiffView } from "@/components/DiffView";
 import { ModelsTab } from "@/components/ModelsTab";
 import { SandboxesTab } from "@/components/SandboxesTab";
+import { TelegramTab } from "@/components/TelegramTab";
 import { PulseDots } from "@/components/ui/pulse-dots-loader";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -49,7 +50,7 @@ import type {
   ProviderCatalogEntry,
 } from "@/lib/types";
 
-type Tab = "chat" | "approvals" | "sandboxes" | "keys" | "github" | "stats";
+type Tab = "chat" | "approvals" | "sandboxes" | "keys" | "telegram" | "github" | "stats";
 
 const MODE_META: Record<
   HarnessMode,
@@ -436,6 +437,7 @@ export default function WorkspacePage() {
               ["approvals", "Approvals", ShieldAlert],
               ["sandboxes", "Sandboxes", Box],
               ["keys", "Keys", KeyRound],
+              ["telegram", "Telegram", Send],
               ["github", "GitHub", GitBranch],
               ["stats", "Stats", Activity],
             ] as const
@@ -1040,6 +1042,8 @@ export default function WorkspacePage() {
               onRefreshCloudKeys={loadByok}
             />
           )}
+
+          {tab === "telegram" && <TelegramTab />}
 
           {tab === "github" && (
             <div data-lenis-prevent className="flex-1 overflow-y-auto px-6 py-8">

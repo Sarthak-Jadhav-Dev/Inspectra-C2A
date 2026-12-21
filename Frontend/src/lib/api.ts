@@ -18,6 +18,7 @@ import type {
   SandboxRuntime,
   SandboxRuntimeSettings,
   SandboxesOverview,
+  TelegramStatus,
   User,
 } from "./types";
 
@@ -187,6 +188,23 @@ export const api = {
       }),
     remove: (id: string) =>
       apiFetch<{ deleted: boolean }>(`/api/keys/${id}`, {
+        method: "DELETE",
+      }),
+  },
+
+  telegram: {
+    status: () => apiFetch<TelegramStatus>("/api/telegram/status"),
+    enable: (body: { botToken?: string; ownerChatId: string }) =>
+      apiFetch<TelegramStatus>("/api/telegram/enable", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    disable: () =>
+      apiFetch<{ enabled: boolean; running: boolean }>("/api/telegram/disable", {
+        method: "POST",
+      }),
+    remove: () =>
+      apiFetch<{ deleted: boolean }>("/api/telegram", {
         method: "DELETE",
       }),
   },
