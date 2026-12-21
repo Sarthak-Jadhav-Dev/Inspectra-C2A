@@ -39,6 +39,7 @@ export interface GithubRunOptions {
   owner?: string;
   repo?: string;
   cwd?: string;
+  chatId?: string;
   useSandbox?: boolean;
   maxSteps?: number;
   onStepFinish?: (info: {

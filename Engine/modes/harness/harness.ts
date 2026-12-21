@@ -47,6 +47,7 @@ export async function runHarnessQuery(
     const res = await runGithubAgent({
       goal: trimmed,
       cwd: codebasePath,
+      chatId: options.chatId,
       useSandbox: true,
       maxSteps,
     });
@@ -55,6 +56,8 @@ export async function runHarnessQuery(
       decision,
       summary: res.summary,
       sandboxId: res.sandboxId,
+      runtime: res.runtime,
+      containerName: res.containerName,
       changes: res.changes,
       applied: false,
       errors: [],
@@ -64,6 +67,8 @@ export async function runHarnessQuery(
 
   const res = await runAgentTask(trimmed, {
     codebasePath,
+    chatId: options.chatId,
+    runtime: options.runtime,
     maxSteps,
     autoApply: options.autoApply,
   });
@@ -73,6 +78,8 @@ export async function runHarnessQuery(
     decision,
     summary: res.summary,
     sandboxId: res.sandboxId,
+    runtime: res.runtime,
+    containerName: res.containerName,
     changes: res.changes,
     applied: res.applied,
     errors: res.errors,

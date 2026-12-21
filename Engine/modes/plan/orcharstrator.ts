@@ -5,7 +5,13 @@ import { createPendingApproval, type SerializedApproval } from "../agents/approv
 import { ToolExecutor } from "../agents/tool-executor.ts";
 import { createAgentTools } from "../agents/agent-tools.ts";
 import { defaultAgentConfig } from "../agents/types.ts";
-import { createSandboxSession, createSandboxTools, type SandboxFileChange } from "../agents/sandbox";
+import {
+  acquireSandbox,
+  createSandboxTools,
+  releaseSandbox,
+  type SandboxFileChange,
+  type SandboxRuntime,
+} from "../agents/sandbox";
 import { generatePlan } from "./planner.ts";
 import type { Plan, PlanStep } from "./types.ts";
 import { createWebTools } from "./web-tools.ts";
@@ -20,6 +26,8 @@ export async function runPlanCreate(goal: string, codebasePath?: string): Promis
 
 export interface PlanExecuteOptions {
   codebasePath?: string;
+  chatId?: string;
+  runtime?: SandboxRuntime;
   selectedStepIds?: string[];
   autoApply?: boolean;
   maxStepsPerPlanStep?: number;
@@ -30,6 +38,8 @@ export interface PlanExecuteResult {
   executedStepIds: string[];
   outputs: Array<{ stepId: string; title: string; output: string }>;
   sandboxId: string;
+  runtime: SandboxRuntime;
+  containerName?: string;
   changes: SandboxFileChange[];
   applied: boolean;
   errors: string[];
@@ -49,12 +59,14 @@ export async function runPlanExecute(
     ? plan.steps.filter((s) => options.selectedStepIds!.includes(s.id))
     : plan.steps;
 
-  const sandbox = createSandboxSession({
+  const acquired = acquireSandbox({
     sourcePath: config.codebasePath,
+    chatId: options.chatId,
+    runtime: options.runtime,
     excludePatterns: config.excludePatterns,
     timeoutMs: config.sandbox?.timeoutMs,
-    keepOnExit: true,
   });
+  const { sandbox } = acquired;
 
   const sandboxConfig = { ...config, codebasePath: sandbox.path };
   const sandboxTracker = new actionTracker();
@@ -112,6 +124,8 @@ export async function runPlanExecute(
         executedStepIds: selected.map((s) => s.id),
         outputs,
         sandboxId: sandbox.id,
+        runtime: sandbox.runtime,
+        containerName: sandbox.containerName,
         changes,
         applied: errors.length === 0,
         errors,
@@ -133,6 +147,8 @@ export async function runPlanExecute(
       executedStepIds: selected.map((s) => s.id),
       outputs,
       sandboxId: sandbox.id,
+      runtime: sandbox.runtime,
+      containerName: sandbox.containerName,
       changes,
       applied: false,
       errors: [],
@@ -140,6 +156,6 @@ export async function runPlanExecute(
     };
   } finally {
     sandboxExecutor.clearStaging();
-    sandbox.cleanup();
+    releaseSandbox(acquired);
   }
 }

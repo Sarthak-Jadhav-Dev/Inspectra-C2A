@@ -5,10 +5,18 @@ import { actionTracker } from "./action_tracker";
 import { ToolExecutor } from "./tool-executor";
 import { createAgentTools } from "./agent-tools";
 import { createPendingApproval, type SerializedApproval } from "./approval";
-import { createSandboxSession, createSandboxTools, type SandboxFileChange } from "./sandbox";
+import {
+  acquireSandbox,
+  createSandboxTools,
+  releaseSandbox,
+  type SandboxFileChange,
+  type SandboxRuntime,
+} from "./sandbox";
 
 export interface AgentTaskOptions {
   codebasePath?: string;
+  chatId?: string;
+  runtime?: SandboxRuntime;
   maxSteps?: number;
   autoApply?: boolean;
 }
@@ -16,6 +24,8 @@ export interface AgentTaskOptions {
 export interface AgentTaskResult {
   summary: string;
   sandboxId: string;
+  runtime: SandboxRuntime;
+  containerName?: string;
   changes: SandboxFileChange[];
   applied: boolean;
   errors: string[];
@@ -31,12 +41,14 @@ export async function runAgentTask(
     config.codebasePath = options.codebasePath;
   }
 
-  const sandbox = createSandboxSession({
+  const acquired = acquireSandbox({
     sourcePath: config.codebasePath,
+    chatId: options.chatId,
+    runtime: options.runtime,
     excludePatterns: config.excludePatterns,
     timeoutMs: config.sandbox?.timeoutMs,
-    keepOnExit: true,
   });
+  const { sandbox } = acquired;
 
   const sandboxConfig = {
     ...config,
@@ -90,6 +102,8 @@ export async function runAgentTask(
       return {
         summary,
         sandboxId: sandbox.id,
+        runtime: sandbox.runtime,
+        containerName: sandbox.containerName,
         changes,
         applied: errors.length === 0,
         errors,
@@ -109,6 +123,8 @@ export async function runAgentTask(
     return {
       summary,
       sandboxId: sandbox.id,
+      runtime: sandbox.runtime,
+      containerName: sandbox.containerName,
       changes,
       applied: false,
       errors: [],
@@ -116,6 +132,6 @@ export async function runAgentTask(
     };
   } finally {
     sandboxExecutor.clearStaging();
-    sandbox.cleanup();
+    releaseSandbox(acquired);
   }
 }

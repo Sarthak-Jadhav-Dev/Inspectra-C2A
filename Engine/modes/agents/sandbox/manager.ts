@@ -6,11 +6,14 @@ import { spawnSync } from "node:child_process";
 import type { actionTracker } from "../action_tracker";
 import { formatPatch } from "../diff-view";
 import type { ActionLog } from "../types";
+import { DockerSandboxAdapter, sanitizeContainerName } from "./docker-runtime";
 import {
   defaultSandboxConfig,
   type SandboxCommandResult,
   type SandboxConfig,
   type SandboxFileChange,
+  type SandboxInfo,
+  type SandboxRuntime,
 } from "./types";
 
 const MAX_FILE_READ_BYTES = 2 * 1024 * 1024;
@@ -85,18 +88,29 @@ function copyFilteredDir(
 
 export class SandboxManager {
   readonly id: string;
+  readonly runtime: SandboxRuntime;
+  readonly chatId?: string;
   readonly sourcePath: string;
   readonly path: string;
   readonly excludePatterns: string[];
   readonly timeoutMs: number;
   readonly maxOutputBytes: number;
   readonly keepOnExit: boolean;
+  readonly idleTtlMs: number;
+  readonly dockerImage: string;
+  readonly dockerNetwork: string;
+  readonly dockerMemory: string;
+  readonly dockerCpus: string;
 
   private initialized = false;
   private baseline = new Map<string, Buffer>();
+  private docker?: DockerSandboxAdapter;
+  private lastUsedAt = Date.now();
 
   constructor(config?: Partial<SandboxConfig>) {
     const defaults = defaultSandboxConfig(config?.sourcePath ?? process.cwd());
+    this.runtime = config?.runtime ?? defaults.runtime ?? "temp";
+    this.chatId = config?.chatId;
     this.id = config?.id ?? `sbx-${crypto.randomBytes(4).toString("hex")}`;
     this.sourcePath = path.resolve(defaults.sourcePath);
     const baseDir = config?.baseDir ?? path.join(os.tmpdir(), "inspectra-sandboxes");
@@ -105,17 +119,79 @@ export class SandboxManager {
     this.timeoutMs = config?.timeoutMs ?? defaults.timeoutMs;
     this.maxOutputBytes = config?.maxOutputBytes ?? defaults.maxOutputBytes;
     this.keepOnExit = config?.keepOnExit ?? false;
+    this.idleTtlMs = config?.idleTtlMs ?? defaults.idleTtlMs ?? 20 * 60 * 1000;
+    this.dockerImage = config?.dockerImage ?? defaults.dockerImage ?? "oven/bun:1-alpine";
+    this.dockerNetwork = config?.dockerNetwork ?? defaults.dockerNetwork ?? "none";
+    this.dockerMemory = config?.dockerMemory ?? defaults.dockerMemory ?? "1g";
+    this.dockerCpus = config?.dockerCpus ?? defaults.dockerCpus ?? "1.0";
+  }
+
+  get containerName(): string | undefined {
+    return this.docker?.containerName;
+  }
+
+  get lastUsedTimestamp(): number {
+    return this.lastUsedAt;
+  }
+
+  touch(): void {
+    this.lastUsedAt = Date.now();
+  }
+
+  getInfo(): SandboxInfo {
+    return {
+      id: this.id,
+      runtime: this.runtime,
+      chatId: this.chatId,
+      containerName: this.containerName,
+      sourcePath: this.sourcePath,
+      path: this.path,
+      lastUsedAt: new Date(this.lastUsedAt).toISOString(),
+      idleTtlMs: this.idleTtlMs,
+    };
   }
 
   init(): this {
-    if (this.initialized) return this;
+    if (this.initialized) {
+      this.touch();
+      return this;
+    }
+
     if (fs.existsSync(this.path)) {
       fs.rmSync(this.path, { recursive: true, force: true });
     }
     copyFilteredDir(this.sourcePath, this.path, this.excludePatterns);
     this.baseline = collectFiles(this.path, this.excludePatterns);
+
+    if (this.runtime === "docker") {
+      const name = sanitizeContainerName(this.chatId ?? this.id);
+      this.docker = new DockerSandboxAdapter({
+        containerName: name,
+        hostWorkspacePath: this.path,
+        image: this.dockerImage,
+        network: this.dockerNetwork,
+        memory: this.dockerMemory,
+        cpus: this.dockerCpus,
+        maxOutputBytes: this.maxOutputBytes,
+      });
+      try {
+        this.docker.start();
+      } catch (err) {
+        fs.rmSync(this.path, { recursive: true, force: true });
+        this.docker = undefined;
+        throw err;
+      }
+    }
+
     this.initialized = true;
+    this.touch();
     return this;
+  }
+
+  captureBaseline(): void {
+    this.ensureInit();
+    this.baseline = collectFiles(this.path, this.excludePatterns);
+    this.touch();
   }
 
   private ensureInit(): void {
@@ -150,6 +226,7 @@ export class SandboxManager {
 
   readFile(rel: string): string {
     this.ensureInit();
+    this.touch();
     this.assertNotExcluded(rel, "sandbox_read_file");
     const abs = this.resolveSafe(rel);
     if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) {
@@ -164,6 +241,7 @@ export class SandboxManager {
 
   writeFile(rel: string, content: string): string {
     this.ensureInit();
+    this.touch();
     this.assertNotExcluded(rel, "sandbox_write_file");
     const abs = this.resolveSafe(rel);
     const existed = fs.existsSync(abs);
@@ -174,6 +252,7 @@ export class SandboxManager {
 
   deleteFile(rel: string): string {
     this.ensureInit();
+    this.touch();
     this.assertNotExcluded(rel, "sandbox_delete_file");
     const abs = this.resolveSafe(rel);
     if (!fs.existsSync(abs)) {
@@ -185,6 +264,7 @@ export class SandboxManager {
 
   createFolder(rel: string): string {
     this.ensureInit();
+    this.touch();
     this.assertNotExcluded(rel, "sandbox_create_folder");
     const abs = this.resolveSafe(rel);
     fs.mkdirSync(abs, { recursive: true });
@@ -193,6 +273,7 @@ export class SandboxManager {
 
   listFiles(rel: string = ".", recursive: boolean = false): string {
     this.ensureInit();
+    this.touch();
     this.assertNotExcluded(rel, "sandbox_list_files");
     const abs = this.resolveSafe(rel);
     if (!fs.existsSync(abs)) {
@@ -226,8 +307,14 @@ export class SandboxManager {
 
   exec(command: string, timeoutMs?: number): SandboxCommandResult {
     this.ensureInit();
-    const started = Date.now();
+    this.touch();
     const effectiveTimeout = timeoutMs ?? this.timeoutMs;
+
+    if (this.docker) {
+      return this.docker.exec(command, effectiveTimeout);
+    }
+
+    const started = Date.now();
     const result = spawnSync(command, {
       shell: true,
       cwd: this.path,
@@ -249,6 +336,7 @@ export class SandboxManager {
 
   getChanges(): SandboxFileChange[] {
     this.ensureInit();
+    this.touch();
     const current = collectFiles(this.path, this.excludePatterns);
     const changes: SandboxFileChange[] = [];
 
@@ -395,11 +483,19 @@ export class SandboxManager {
   }
 
   reset(): void {
+    if (this.docker) {
+      this.docker.destroy();
+      this.docker = undefined;
+    }
     this.initialized = false;
     this.init();
   }
 
   cleanup(): void {
+    if (this.docker) {
+      this.docker.destroy();
+      this.docker = undefined;
+    }
     if (fs.existsSync(this.path)) {
       fs.rmSync(this.path, { recursive: true, force: true });
     }

@@ -1,18 +1,21 @@
 import { stepCountIs, ToolLoopAgent } from "ai";
 import { getAgentModel } from "../../../ai";
-import { createSandboxSession } from "./manager";
+import { acquireSandbox, releaseSandbox } from "./registry";
 import { createSandboxTools } from "./tools";
 import type { SandboxRunOptions, SandboxRunResult } from "./types";
 
 export async function runSandboxAgent(
   options: SandboxRunOptions,
 ): Promise<SandboxRunResult> {
-  const sandbox = createSandboxSession({
+  const acquired = acquireSandbox({
     sourcePath: options.sourcePath ?? process.cwd(),
+    chatId: options.chatId,
+    runtime: options.runtime,
     excludePatterns: options.excludePatterns,
     timeoutMs: options.timeoutMs,
     keepOnExit: options.keepSandbox,
   });
+  const { sandbox } = acquired;
 
   try {
     const tools = createSandboxTools(sandbox);
@@ -20,12 +23,15 @@ export async function runSandboxAgent(
       model: await getAgentModel(),
       stopWhen: stepCountIs(options.maxSteps ?? 20),
       instructions: [
-        `You are running inside an isolated Sandbox (${sandbox.id}).`,
+        `You are running inside an isolated ${sandbox.runtime.toUpperCase()} Sandbox (${sandbox.id}).`,
+        sandbox.containerName ? `Docker container: ${sandbox.containerName}` : "",
         `Sandbox root: ${sandbox.path}`,
         `Source workspace: ${sandbox.sourcePath}`,
         "All file edits and shell commands execute strictly inside the sandbox.",
         "Use sandbox_diff to verify your changes before finishing.",
-      ].join("\n"),
+      ]
+        .filter(Boolean)
+        .join("\n"),
       tools,
     });
 
@@ -46,6 +52,8 @@ export async function runSandboxAgent(
     return {
       sandboxId: sandbox.id,
       sandboxPath: sandbox.path,
+      runtime: sandbox.runtime,
+      containerName: sandbox.containerName,
       summary: result.text?.trim() ?? "",
       changes,
       applied: false,
@@ -53,7 +61,7 @@ export async function runSandboxAgent(
     };
   } finally {
     if (!options.keepSandbox) {
-      sandbox.cleanup();
+      releaseSandbox(acquired);
     }
   }
 }

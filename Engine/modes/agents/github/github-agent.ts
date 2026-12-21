@@ -2,7 +2,13 @@ import { stepCountIs, ToolLoopAgent } from "ai";
 import { getAgentModel } from "../../../ai";
 import { actionTracker } from "../action_tracker";
 import { createPendingApproval, type SerializedApproval } from "../approval";
-import { createSandboxSession, createSandboxTools, type SandboxFileChange } from "../sandbox";
+import {
+  acquireSandbox,
+  createSandboxTools,
+  releaseSandbox,
+  type SandboxFileChange,
+  type SandboxRuntime,
+} from "../sandbox";
 import { ToolExecutor } from "../tool-executor";
 import { defaultAgentConfig } from "../types";
 import { GithubClient } from "./github-client";
@@ -12,6 +18,8 @@ import type { GithubRunOptions } from "./types";
 export interface GithubRunResult {
   summary: string;
   sandboxId?: string;
+  runtime?: SandboxRuntime;
+  containerName?: string;
   changes: SandboxFileChange[];
   approval?: SerializedApproval | null;
 }
@@ -61,7 +69,11 @@ export async function runGithubAgent(
   const config = defaultAgentConfig();
   config.codebasePath = cwd;
 
-  const sandbox = createSandboxSession({ sourcePath: cwd, keepOnExit: true });
+  const acquired = acquireSandbox({
+    sourcePath: cwd,
+    chatId: options.chatId,
+  });
+  const { sandbox } = acquired;
   const approvalTracker = new actionTracker();
   const hostExecutor = new ToolExecutor(approvalTracker, config);
 
@@ -113,10 +125,12 @@ export async function runGithubAgent(
     return {
       summary,
       sandboxId: sandbox.id,
+      runtime: sandbox.runtime,
+      containerName: sandbox.containerName,
       changes,
       approval,
     };
   } finally {
-    sandbox.cleanup();
+    releaseSandbox(acquired);
   }
 }

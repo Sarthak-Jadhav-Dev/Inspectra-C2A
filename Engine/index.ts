@@ -1,4 +1,5 @@
 import { createApp } from "./server/app.ts";
+import { cleanupAllSandboxes } from "./modes/agents/sandbox/index.ts";
 import { runTelegramMode } from "./modes/telegram/index.ts";
 
 const port = Number(process.env.PORT ?? 3001);
@@ -15,6 +16,7 @@ if (process.env.ENABLE_TELEGRAM === "true") {
 }
 
 function shutdown() {
+  cleanupAllSandboxes();
   server.close(() => {
     process.exit(0);
   });

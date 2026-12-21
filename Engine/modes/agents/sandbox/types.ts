@@ -1,3 +1,5 @@
+export type SandboxRuntime = "temp" | "docker";
+
 export interface SandboxConfig {
   id?: string;
   sourcePath: string;
@@ -6,6 +8,24 @@ export interface SandboxConfig {
   timeoutMs: number;
   maxOutputBytes: number;
   keepOnExit?: boolean;
+  runtime?: SandboxRuntime;
+  chatId?: string;
+  dockerImage?: string;
+  dockerNetwork?: string;
+  dockerMemory?: string;
+  dockerCpus?: string;
+  idleTtlMs?: number;
+}
+
+export interface SandboxInfo {
+  id: string;
+  runtime: SandboxRuntime;
+  chatId?: string;
+  containerName?: string;
+  sourcePath: string;
+  path: string;
+  lastUsedAt: string;
+  idleTtlMs: number;
 }
 
 export interface SandboxCommandResult {
@@ -29,6 +49,8 @@ export interface SandboxFileChange {
 export interface SandboxRunOptions {
   goal: string;
   sourcePath?: string;
+  chatId?: string;
+  runtime?: SandboxRuntime;
   excludePatterns?: string[];
   maxSteps?: number;
   timeoutMs?: number;
@@ -41,11 +63,16 @@ export interface SandboxRunOptions {
 export interface SandboxRunResult {
   sandboxId: string;
   sandboxPath: string;
+  runtime: SandboxRuntime;
+  containerName?: string;
   summary: string;
   changes: SandboxFileChange[];
   applied: boolean;
   errors: string[];
 }
+
+export const resolveDefaultRuntime = (): SandboxRuntime =>
+  process.env.SANDBOX_RUNTIME?.toLowerCase() === "docker" ? "docker" : "temp";
 
 export const defaultSandboxConfig = (
   sourcePath: string = process.cwd(),
@@ -60,7 +87,13 @@ export const defaultSandboxConfig = (
     "*.log",
     ".env*",
   ],
-  timeoutMs: 30_000,
+  timeoutMs: Number(process.env.SANDBOX_TIMEOUT_MS ?? 30_000),
   maxOutputBytes: 1024 * 1024,
   keepOnExit: false,
+  runtime: resolveDefaultRuntime(),
+  dockerImage: process.env.SANDBOX_DOCKER_IMAGE ?? "oven/bun:1-alpine",
+  dockerNetwork: process.env.SANDBOX_DOCKER_NETWORK ?? "none",
+  dockerMemory: process.env.SANDBOX_DOCKER_MEMORY ?? "1g",
+  dockerCpus: process.env.SANDBOX_DOCKER_CPUS ?? "1.0",
+  idleTtlMs: Number(process.env.SANDBOX_IDLE_TTL_MS ?? 20 * 60 * 1000),
 });

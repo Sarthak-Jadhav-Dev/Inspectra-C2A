@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, GitBranch } from "lucide-react";
+import { AuthLaserBackground } from "@/components/AuthLaserBackground";
 import { PulseDots } from "@/components/ui/pulse-dots-loader";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -43,8 +44,9 @@ export default function AuthPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#fbfaf7] text-[#141414] flex flex-col">
-      <header className="mx-auto w-full max-w-6xl px-6 py-6 flex items-center justify-between">
+    <main className="relative min-h-screen bg-[#fbfaf7] text-[#141414] flex flex-col overflow-hidden">
+      <AuthLaserBackground />
+      <header className="relative z-10 mx-auto w-full max-w-6xl px-6 py-6 flex items-center justify-between">
         <Link
           href="/"
           className="text-[22px] font-semibold tracking-[-0.035em] text-[#121212]"
@@ -59,8 +61,8 @@ export default function AuthPage() {
         </Link>
       </header>
 
-      <div className="flex-1 flex items-center justify-center px-6 py-10">
-        <div className="w-full max-w-[440px]">
+      <div className="relative z-10 flex-1 flex items-center justify-center px-6 py-10">
+        <div className="w-full max-w-110">
           <div className="text-center mb-8">
             <h1 className="font-serif text-5xl font-medium tracking-[-0.04em] leading-[1.05] text-[#121212]">
               {mode === "login" ? "Welcome " : "Create "}
@@ -73,7 +75,7 @@ export default function AuthPage() {
             </p>
           </div>
 
-          <div className="rounded-[24px] bg-white p-7 shadow-[0_0_0_1px_#ebe9e4,0_22px_40px_-28px_rgba(40,35,25,0.22)]">
+          <div className="rounded-3xl bg-white p-7 shadow-[0_0_0_1px_#ebe9e4,0_22px_40px_-28px_rgba(40,35,25,0.22)]">
             {/* Mode switch */}
             <div className="grid grid-cols-2 rounded-full bg-[#f5f3ee] p-1 mb-6">
               <button

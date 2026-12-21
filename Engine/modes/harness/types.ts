@@ -1,5 +1,5 @@
 import type { SerializedApproval } from "../agents/approval.ts";
-import type { SandboxFileChange } from "../agents/sandbox";
+import type { SandboxFileChange, SandboxRuntime } from "../agents/sandbox";
 import type { Plan } from "../plan/types.ts";
 
 export type HarnessMode = "ask" | "plan" | "sandbox" | "github";
@@ -13,6 +13,8 @@ export interface RouteDecision {
 
 export interface HarnessRunOptions {
   codebasePath?: string;
+  chatId?: string;
+  runtime?: SandboxRuntime;
   overrideMode?: HarnessMode;
   autoApply?: boolean;
   maxSteps?: number;
@@ -25,6 +27,8 @@ export interface HarnessRunResult {
   summary: string;
   plan?: Plan;
   sandboxId?: string;
+  runtime?: SandboxRuntime;
+  containerName?: string;
   changes?: SandboxFileChange[];
   applied?: boolean;
   errors?: string[];

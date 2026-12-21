@@ -10,7 +10,13 @@ import {
 } from "../modes/agents/approval.ts";
 import { GithubClient, runGithubAgent } from "../modes/agents/github";
 import { runAgentTask } from "../modes/agents/orcharstrator.ts";
-import { runSandboxAgent } from "../modes/agents/sandbox";
+import {
+  destroyChatSandbox,
+  isDockerAvailable,
+  listActiveSandboxes,
+  resolveDefaultRuntime,
+  runSandboxAgent,
+} from "../modes/agents/sandbox";
 import { runAskQuery } from "../modes/ask/orcharstrator.ts";
 import { routeQuery, runHarnessQuery } from "../modes/harness";
 import { runPlanCreate, runPlanExecute } from "../modes/plan/orcharstrator.ts";
@@ -19,6 +25,8 @@ import { listApiKeys } from "../modes/stats/handler.ts";
 const querySchema = z.object({
   query: z.string().min(1),
   codebasePath: z.string().optional(),
+  chatId: z.string().optional(),
+  runtime: z.enum(["temp", "docker"]).optional(),
   overrideMode: z.enum(["ask", "plan", "sandbox", "github"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
@@ -27,6 +35,8 @@ const querySchema = z.object({
 const goalSchema = z.object({
   goal: z.string().min(1),
   codebasePath: z.string().optional(),
+  chatId: z.string().optional(),
+  runtime: z.enum(["temp", "docker"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
 });
@@ -53,6 +63,8 @@ const planExecuteSchema = z.object({
   }),
   selectedStepIds: z.array(z.string()).optional(),
   codebasePath: z.string().optional(),
+  chatId: z.string().optional(),
+  runtime: z.enum(["temp", "docker"]).optional(),
   autoApply: z.boolean().optional(),
   maxStepsPerPlanStep: z.number().int().positive().max(100).optional(),
 });
@@ -62,6 +74,7 @@ const githubSchema = z.object({
   owner: z.string().optional(),
   repo: z.string().optional(),
   cwd: z.string().optional(),
+  chatId: z.string().optional(),
   useSandbox: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
 });
@@ -114,6 +127,8 @@ export function createApp() {
       const parsed = querySchema.parse(req.body);
       const result = await runHarnessQuery(parsed.query, {
         codebasePath: parsed.codebasePath,
+        chatId: parsed.chatId,
+        runtime: parsed.runtime,
         overrideMode: parsed.overrideMode,
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
@@ -151,6 +166,8 @@ export function createApp() {
       const parsed = planExecuteSchema.parse(req.body);
       const result = await runPlanExecute(parsed.plan, {
         codebasePath: parsed.codebasePath,
+        chatId: parsed.chatId,
+        runtime: parsed.runtime,
         selectedStepIds: parsed.selectedStepIds,
         autoApply: parsed.autoApply,
         maxStepsPerPlanStep: parsed.maxStepsPerPlanStep,
@@ -166,6 +183,8 @@ export function createApp() {
       const parsed = goalSchema.parse(req.body);
       const result = await runAgentTask(parsed.goal, {
         codebasePath: parsed.codebasePath,
+        chatId: parsed.chatId,
+        runtime: parsed.runtime,
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
       });
@@ -181,6 +200,8 @@ export function createApp() {
       const result = await runSandboxAgent({
         goal: parsed.goal,
         sourcePath: parsed.codebasePath,
+        chatId: parsed.chatId,
+        runtime: parsed.runtime,
         maxSteps: parsed.maxSteps,
       });
       res.json(result);
@@ -197,6 +218,7 @@ export function createApp() {
         owner: parsed.owner,
         repo: parsed.repo,
         cwd: parsed.cwd,
+        chatId: parsed.chatId,
         useSandbox: parsed.useSandbox,
         maxSteps: parsed.maxSteps,
       });
@@ -299,6 +321,21 @@ export function createApp() {
       return;
     }
     res.json({ rejected: true });
+  });
+
+  // Active 1-to-1 Chat Sandboxes
+  app.get("/api/sandboxes", (_req, res) => {
+    res.json({
+      defaultRuntime: resolveDefaultRuntime(),
+      dockerAvailable: isDockerAvailable(),
+      sandboxes: listActiveSandboxes(),
+    });
+  });
+
+  app.delete("/api/sandboxes/:chatId", (req, res) => {
+    const chatId = String(req.params.chatId);
+    const destroyed = destroyChatSandbox(chatId);
+    res.json({ chatId, destroyed });
   });
 
   // Error handler

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { AuthLaserBackground } from "@/components/AuthLaserBackground";
 import { PulseDots } from "@/components/ui/pulse-dots-loader";
 import { useAuth } from "@/lib/auth";
 
@@ -26,8 +27,9 @@ function CallbackInner() {
   }, [params, completeOAuth, router]);
 
   return (
-    <main className="min-h-screen bg-[#fbfaf7] text-[#141414] flex items-center justify-center px-6">
-      <div className="rounded-[24px] bg-white p-8 shadow-[0_0_0_1px_#ebe9e4] text-center max-w-sm w-full">
+    <main className="relative min-h-screen bg-[#fbfaf7] text-[#141414] flex items-center justify-center px-6 overflow-hidden">
+      <AuthLaserBackground />
+      <div className="relative z-10 rounded-3xl bg-white p-8 shadow-[0_0_0_1px_#ebe9e4] text-center max-w-sm w-full">
         {error ? (
           <>
             <h1 className="font-serif text-3xl font-medium tracking-[-0.03em] mb-3">

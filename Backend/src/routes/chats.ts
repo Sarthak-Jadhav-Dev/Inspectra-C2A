@@ -125,6 +125,7 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
       body: {
         query: parsed.query,
         codebasePath,
+        chatId: chat.id,
         overrideMode: parsed.overrideMode,
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
@@ -156,6 +157,8 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
         plan: data.plan,
         applied: data.applied,
         errors: data.errors,
+        runtime: data.runtime,
+        containerName: data.containerName,
       },
     });
 
@@ -190,6 +193,12 @@ chatsRouter.delete("/:id", async (req: AuthenticatedRequest, res, next) => {
       return;
     }
     await MessageModel.deleteMany({ chatId: chat._id, userId: req.user!.sub });
+    // Best-effort cleanup of the 1-to-1 sandbox/container for this chat
+    void callEngine({
+      user: { id: req.user!.sub, email: req.user!.email },
+      method: "DELETE",
+      path: `/api/sandboxes/${encodeURIComponent(chat.id)}`,
+    }).catch(() => undefined);
     res.json({ deleted: true });
   } catch (err) {
     next(err);
