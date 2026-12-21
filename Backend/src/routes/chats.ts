@@ -110,6 +110,20 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
       }
     }
 
+    const recentMessages = await MessageModel.find({
+      chatId: chat._id,
+      userId: req.user!.sub,
+    })
+      .sort({ createdAt: -1 })
+      .limit(24);
+    const history = recentMessages
+      .reverse()
+      .map((m) => ({
+        role: m.role,
+        content: m.content,
+        mode: m.mode,
+      }));
+
     const userMessage = await MessageModel.create({
       chatId: chat._id,
       userId: req.user!.sub,
@@ -129,6 +143,7 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
         overrideMode: parsed.overrideMode,
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
+        history,
       },
     });
 
@@ -159,6 +174,9 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
         errors: data.errors,
         runtime: data.runtime,
         containerName: data.containerName,
+        verification: data.verification,
+        compaction: data.compaction,
+        todos: data.todos,
       },
     });
 
@@ -176,6 +194,50 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
       assistantMessage,
       engineResponse: data,
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Read persistent TODO state for a chat
+chatsRouter.get("/:id/todos", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const chat = await ChatModel.findOne({
+      _id: req.params.id,
+      userId: req.user!.sub,
+    });
+    if (!chat) {
+      res.status(404).json({ error: "Chat not found" });
+      return;
+    }
+    const engineRes = await callEngine({
+      user: { id: req.user!.sub, email: req.user!.email },
+      method: "GET",
+      path: `/api/todos/${encodeURIComponent(chat.id)}`,
+    });
+    res.status(engineRes.status).json(engineRes.data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Read session transcript events for a chat
+chatsRouter.get("/:id/transcript", async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const chat = await ChatModel.findOne({
+      _id: req.params.id,
+      userId: req.user!.sub,
+    });
+    if (!chat) {
+      res.status(404).json({ error: "Chat not found" });
+      return;
+    }
+    const engineRes = await callEngine({
+      user: { id: req.user!.sub, email: req.user!.email },
+      method: "GET",
+      path: `/api/transcripts/${encodeURIComponent(chat.id)}`,
+    });
+    res.status(engineRes.status).json(engineRes.data);
   } catch (err) {
     next(err);
   }

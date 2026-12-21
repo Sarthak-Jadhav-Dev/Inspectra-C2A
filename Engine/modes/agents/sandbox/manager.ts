@@ -5,6 +5,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import type { actionTracker } from "../action_tracker";
 import { formatPatch } from "../diff-view";
+import { checkCommandPolicy } from "../harness-core/safety-policy";
 import type { ActionLog } from "../types";
 import { DockerSandboxAdapter, sanitizeContainerName } from "./docker-runtime";
 import {
@@ -308,6 +309,17 @@ export class SandboxManager {
   exec(command: string, timeoutMs?: number): SandboxCommandResult {
     this.ensureInit();
     this.touch();
+    const policy = checkCommandPolicy(command, this.sourcePath);
+    if (!policy.allowed) {
+      return {
+        command,
+        exitCode: 126,
+        stdout: "",
+        stderr: policy.reason ?? "Command blocked by safety policy",
+        timedOut: false,
+        durationMs: 0,
+      };
+    }
     const effectiveTimeout = timeoutMs ?? this.timeoutMs;
 
     if (this.docker) {

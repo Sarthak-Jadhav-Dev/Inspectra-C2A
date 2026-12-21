@@ -9,6 +9,11 @@ import type {
   PendingApproval,
   Plan,
   Project,
+  SandboxImagesResponse,
+  SandboxInfo,
+  SandboxRuntime,
+  SandboxRuntimeSettings,
+  SandboxesOverview,
   User,
 } from "./types";
 
@@ -223,5 +228,81 @@ export const api = {
       );
     },
     statsKeys: () => apiFetch<{ keys: ApiKeyInfo[] }>("/api/engine/stats/keys"),
+
+    sandboxes: {
+      overview: () => apiFetch<SandboxesOverview>("/api/engine/sandboxes"),
+      updateConfig: (patch: Partial<SandboxRuntimeSettings>) =>
+        apiFetch<{ settings: SandboxRuntimeSettings }>(
+          "/api/engine/sandboxes/config",
+          {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+          },
+        ),
+      create: (body: {
+        chatId: string;
+        sourcePath?: string;
+        runtime?: SandboxRuntime;
+        dockerImage?: string;
+      }) =>
+        apiFetch<{ reused: boolean; sandbox: SandboxInfo }>(
+          "/api/engine/sandboxes",
+          {
+            method: "POST",
+            body: JSON.stringify(body),
+          },
+        ),
+      reset: (chatId: string) =>
+        apiFetch<{ sandbox: SandboxInfo }>(
+          `/api/engine/sandboxes/${encodeURIComponent(chatId)}/reset`,
+          { method: "POST" },
+        ),
+      destroy: (chatId: string) =>
+        apiFetch<{ chatId: string; destroyed: boolean }>(
+          `/api/engine/sandboxes/${encodeURIComponent(chatId)}`,
+          { method: "DELETE" },
+        ),
+      cleanupAll: () =>
+        apiFetch<{ removed: number }>("/api/engine/sandboxes/cleanup", {
+          method: "POST",
+        }),
+      images: () =>
+        apiFetch<SandboxImagesResponse>("/api/engine/sandboxes/images"),
+      pullImage: (image: string) =>
+        apiFetch<{ image: string; stdout: string; stderr: string }>(
+          "/api/engine/sandboxes/images/pull",
+          {
+            method: "POST",
+            body: JSON.stringify({ image }),
+          },
+        ),
+      removeImage: (image: string, force = false) =>
+        apiFetch<{ removed: string; stdout: string }>(
+          "/api/engine/sandboxes/images",
+          {
+            method: "DELETE",
+            body: JSON.stringify({ image, force }),
+          },
+        ),
+      startContainer: (name: string) =>
+        apiFetch<{ name: string; status: string }>(
+          `/api/engine/sandboxes/containers/${encodeURIComponent(name)}/start`,
+          { method: "POST" },
+        ),
+      stopContainer: (name: string) =>
+        apiFetch<{ name: string; status: string }>(
+          `/api/engine/sandboxes/containers/${encodeURIComponent(name)}/stop`,
+          { method: "POST" },
+        ),
+      removeContainer: (name: string, force = true) =>
+        apiFetch<{ name: string; removed: boolean }>(
+          `/api/engine/sandboxes/containers/${encodeURIComponent(name)}?force=${force}`,
+          { method: "DELETE" },
+        ),
+      pruneContainers: () =>
+        apiFetch<{ stdout: string }>("/api/engine/sandboxes/containers/prune", {
+          method: "POST",
+        }),
+    },
   },
 };

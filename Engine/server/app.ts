@@ -9,13 +9,28 @@ import {
   rejectPendingApproval,
 } from "../modes/agents/approval.ts";
 import { GithubClient, runGithubAgent } from "../modes/agents/github";
+import { getTodoState, readTranscript } from "../modes/agents/harness-core";
 import { runAgentTask } from "../modes/agents/orcharstrator.ts";
 import {
+  RECOMMENDED_IMAGES,
+  acquireSandbox,
+  cleanupAllSandboxes,
   destroyChatSandbox,
+  getDockerStatus,
+  getSandboxRuntimeSettings,
   isDockerAvailable,
   listActiveSandboxes,
-  resolveDefaultRuntime,
+  listDockerImages,
+  listInspectraContainers,
+  pruneInspectraContainers,
+  pullDockerImage,
+  removeDockerContainer,
+  removeDockerImage,
+  resetChatSandbox,
   runSandboxAgent,
+  startDockerContainer,
+  stopDockerContainer,
+  updateSandboxRuntimeSettings,
 } from "../modes/agents/sandbox";
 import { runAskQuery } from "../modes/ask/orcharstrator.ts";
 import { routeQuery, runHarnessQuery } from "../modes/harness";
@@ -30,6 +45,15 @@ const querySchema = z.object({
   overrideMode: z.enum(["ask", "plan", "sandbox", "github"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string(),
+        mode: z.string().optional(),
+      }),
+    )
+    .optional(),
 });
 
 const goalSchema = z.object({
@@ -132,10 +156,66 @@ export function createApp() {
         overrideMode: parsed.overrideMode,
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
+        history: parsed.history,
       });
       res.json(result);
     }),
   );
+
+  // Real-time SSE streaming harness endpoint
+  app.post("/api/harness/stream", async (req, res) => {
+    let parsed: z.infer<typeof querySchema>;
+    try {
+      parsed = querySchema.parse(req.body);
+    } catch (err) {
+      res.status(400).json({ error: "Validation failed", details: err });
+      return;
+    }
+
+    res.setHeader("Content-Type", "text/event-stream");
+    res.setHeader("Cache-Control", "no-cache");
+    res.setHeader("Connection", "keep-alive");
+    res.flushHeaders?.();
+
+    const sendEvent = (event: string, data: unknown) => {
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    try {
+      const result = await runHarnessQuery(parsed.query, {
+        codebasePath: parsed.codebasePath,
+        chatId: parsed.chatId,
+        runtime: parsed.runtime,
+        overrideMode: parsed.overrideMode,
+        autoApply: parsed.autoApply,
+        maxSteps: parsed.maxSteps,
+        history: parsed.history,
+        onEvent: (evt) => sendEvent(evt.type, evt.payload),
+      });
+      sendEvent("done", result);
+    } catch (err) {
+      sendEvent("error", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      res.end();
+    }
+  });
+
+  // Persistent TODOs & Session Transcripts
+  app.get("/api/todos/:chatId", (req, res) => {
+    const chatId = String(req.params.chatId);
+    res.json(getTodoState(chatId));
+  });
+
+  app.get("/api/transcripts/:chatId", (req, res) => {
+    const chatId = String(req.params.chatId);
+    const limit = typeof req.query.limit === "string" ? Number(req.query.limit) : 200;
+    res.json({
+      chatId,
+      events: readTranscript(chatId, Number.isFinite(limit) ? limit : 200),
+    });
+  });
 
   // Ask mode (read-only)
   app.post(
@@ -323,13 +403,112 @@ export function createApp() {
     res.json({ rejected: true });
   });
 
-  // Active 1-to-1 Chat Sandboxes
+  // Sandbox & Container Image Management
   app.get("/api/sandboxes", (_req, res) => {
+    const docker = getDockerStatus();
+    const settings = getSandboxRuntimeSettings();
     res.json({
-      defaultRuntime: resolveDefaultRuntime(),
-      dockerAvailable: isDockerAvailable(),
+      settings,
+      docker,
+      defaultRuntime: settings.defaultRuntime,
+      dockerAvailable: docker.available,
       sandboxes: listActiveSandboxes(),
+      containers: docker.available ? listInspectraContainers() : [],
     });
+  });
+
+  app.patch("/api/sandboxes/config", (req, res) => {
+    const schema = z.object({
+      defaultRuntime: z.enum(["temp", "docker"]).optional(),
+      defaultImage: z.string().min(1).max(128).optional(),
+      dockerNetwork: z.string().min(1).max(64).optional(),
+      dockerMemory: z.string().min(1).max(32).optional(),
+      dockerCpus: z.string().min(1).max(16).optional(),
+      idleTtlMs: z.number().int().min(60_000).max(24 * 60 * 60 * 1000).optional(),
+    });
+    const parsed = schema.parse(req.body);
+    const settings = updateSandboxRuntimeSettings(parsed);
+    res.json({ settings });
+  });
+
+  app.post("/api/sandboxes", (req, res) => {
+    const schema = z.object({
+      chatId: z.string().min(1),
+      sourcePath: z.string().optional(),
+      runtime: z.enum(["temp", "docker"]).optional(),
+      dockerImage: z.string().min(1).max(128).optional(),
+    });
+    const parsed = schema.parse(req.body);
+    const acquired = acquireSandbox({
+      chatId: parsed.chatId,
+      sourcePath: parsed.sourcePath,
+      runtime: parsed.runtime,
+      dockerImage: parsed.dockerImage,
+    });
+    res.status(acquired.reused ? 200 : 201).json({
+      reused: acquired.reused,
+      sandbox: acquired.sandbox.getInfo(),
+    });
+  });
+
+  app.post("/api/sandboxes/cleanup", (_req, res) => {
+    const removed = cleanupAllSandboxes();
+    res.json({ removed });
+  });
+
+  app.get("/api/sandboxes/images", (_req, res) => {
+    const docker = getDockerStatus();
+    res.json({
+      docker,
+      recommended: RECOMMENDED_IMAGES,
+      images: docker.available ? listDockerImages() : [],
+    });
+  });
+
+  app.post("/api/sandboxes/images/pull", (req, res) => {
+    const parsed = z.object({ image: z.string().min(1).max(128) }).parse(req.body);
+    const result = pullDockerImage(parsed.image);
+    res.json(result);
+  });
+
+  app.delete("/api/sandboxes/images", (req, res) => {
+    const image =
+      typeof req.body?.image === "string"
+        ? req.body.image
+        : typeof req.query.image === "string"
+          ? req.query.image
+          : "";
+    const force = req.body?.force === true || req.query.force === "true";
+    const parsed = z.object({ image: z.string().min(1).max(128) }).parse({ image });
+    const result = removeDockerImage(parsed.image, force);
+    res.json(result);
+  });
+
+  app.post("/api/sandboxes/containers/prune", (_req, res) => {
+    res.json(pruneInspectraContainers());
+  });
+
+  app.post("/api/sandboxes/containers/:name/start", (req, res) => {
+    res.json(startDockerContainer(String(req.params.name)));
+  });
+
+  app.post("/api/sandboxes/containers/:name/stop", (req, res) => {
+    res.json(stopDockerContainer(String(req.params.name)));
+  });
+
+  app.delete("/api/sandboxes/containers/:name", (req, res) => {
+    const force = req.query.force !== "false";
+    res.json(removeDockerContainer(String(req.params.name), force));
+  });
+
+  app.post("/api/sandboxes/:chatId/reset", (req, res) => {
+    const chatId = String(req.params.chatId);
+    const sandbox = resetChatSandbox(chatId);
+    if (!sandbox) {
+      res.status(404).json({ error: "Active sandbox not found for chatId" });
+      return;
+    }
+    res.json({ sandbox });
   });
 
   app.delete("/api/sandboxes/:chatId", (req, res) => {

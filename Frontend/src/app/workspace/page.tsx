@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { DiffView } from "@/components/DiffView";
+import { SandboxesTab } from "@/components/SandboxesTab";
 import { PulseDots } from "@/components/ui/pulse-dots-loader";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -38,7 +39,7 @@ import type {
   Project,
 } from "@/lib/types";
 
-type Tab = "chat" | "approvals" | "github" | "stats";
+type Tab = "chat" | "approvals" | "sandboxes" | "github" | "stats";
 
 const MODE_META: Record<
   HarnessMode,
@@ -349,6 +350,7 @@ export default function WorkspacePage() {
             [
               ["chat", "Chat", MessageSquare],
               ["approvals", "Approvals", ShieldAlert],
+              ["sandboxes", "Sandboxes", Box],
               ["github", "GitHub", GitBranch],
               ["stats", "Stats", Activity],
             ] as const
@@ -677,6 +679,47 @@ export default function WorkspacePage() {
                             </div>
                           )}
 
+                          {m.metadata?.verification && (
+                            <div
+                              className={`mt-4 rounded-xl border px-4 py-2.5 text-[12.5px] font-mono ${
+                                m.metadata.verification.allPassed
+                                  ? "bg-[#f0fdf4] border-[#bbf7d0] text-[#15803d]"
+                                  : "bg-[#fef2f2] border-[#fecaca] text-[#b91c1c]"
+                              }`}
+                            >
+                              Verification: {m.metadata.verification.summary}
+                            </div>
+                          )}
+
+                          {m.metadata?.todos && m.metadata.todos.items.length > 0 && (
+                            <div className="mt-4 rounded-xl bg-[#fbfaf7] border border-[#ebe9e4] p-4">
+                              <div className="text-[12.5px] font-medium text-[#141414] mb-2">
+                                Task checklist ({m.metadata.todos.items.length})
+                              </div>
+                              <ul className="space-y-1.5 text-[12.5px]">
+                                {m.metadata.todos.items.map((item) => (
+                                  <li
+                                    key={item.id}
+                                    className="flex items-center justify-between gap-2"
+                                  >
+                                    <span
+                                      className={
+                                        item.status === "completed"
+                                          ? "line-through text-[#8b8a87]"
+                                          : "text-[#3a3936]"
+                                      }
+                                    >
+                                      {item.title}
+                                    </span>
+                                    <span className="font-mono text-[10.5px] rounded-full bg-white border border-[#ebe9e4] px-2 py-0.5 text-[#5c5a56]">
+                                      {item.status}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+
                           {m.approvalId && (
                             <div className="mt-4 flex items-center justify-between gap-3 rounded-xl bg-[#fff7ed] border border-[#fed7aa] px-4 py-2.5 text-[13px]">
                               <span className="text-[#9a3412]">
@@ -869,6 +912,13 @@ export default function WorkspacePage() {
                 )}
               </div>
             </div>
+          )}
+
+          {tab === "sandboxes" && (
+            <SandboxesTab
+              activeProject={activeProject}
+              activeChatId={activeChatId}
+            />
           )}
 
           {tab === "github" && (

@@ -77,6 +77,36 @@ export interface ChatMessage {
     plan?: Plan;
     applied?: boolean;
     errors?: string[];
+    runtime?: SandboxRuntime;
+    containerName?: string;
+    verification?: {
+      allPassed: boolean;
+      summary: string;
+      checks: Array<{
+        name: string;
+        command: string;
+        passed: boolean;
+        exitCode: number | null;
+        durationMs: number;
+        output: string;
+      }>;
+    };
+    compaction?: {
+      triggered: boolean;
+      tokensBefore: number;
+      tokensAfter: number;
+      compactedTurns: number;
+    };
+    todos?: {
+      chatId: string;
+      goal?: string;
+      items: Array<{
+        id: string;
+        title: string;
+        status: "pending" | "in_progress" | "completed" | "blocked";
+        notes?: string;
+      }>;
+    };
   };
   createdAt: string;
 }
@@ -135,4 +165,72 @@ export interface ApiKeyInfo {
   usageDaily: number;
   usageWeekly: number;
   usageMonthly: number;
+}
+
+export type SandboxRuntime = "temp" | "docker";
+
+export interface SandboxRuntimeSettings {
+  defaultRuntime: SandboxRuntime;
+  defaultImage: string;
+  dockerNetwork: string;
+  dockerMemory: string;
+  dockerCpus: string;
+  idleTtlMs: number;
+}
+
+export interface DockerStatus {
+  available: boolean;
+  version: string | null;
+  error?: string;
+}
+
+export interface SandboxInfo {
+  id: string;
+  runtime: SandboxRuntime;
+  chatId?: string;
+  containerName?: string;
+  sourcePath: string;
+  path: string;
+  lastUsedAt: string;
+  idleTtlMs: number;
+}
+
+export interface DockerImageInfo {
+  id: string;
+  repository: string;
+  tag: string;
+  size: string;
+  createdSince: string;
+  ref: string;
+}
+
+export interface RecommendedImage {
+  image: string;
+  label: string;
+  note: string;
+}
+
+export interface DockerContainerInfo {
+  id: string;
+  name: string;
+  image: string;
+  status: string;
+  state: string;
+  createdAt: string;
+  ports: string;
+}
+
+export interface SandboxesOverview {
+  settings: SandboxRuntimeSettings;
+  docker: DockerStatus;
+  defaultRuntime: SandboxRuntime;
+  dockerAvailable: boolean;
+  sandboxes: SandboxInfo[];
+  containers: DockerContainerInfo[];
+}
+
+export interface SandboxImagesResponse {
+  docker: DockerStatus;
+  recommended: RecommendedImage[];
+  images: DockerImageInfo[];
 }

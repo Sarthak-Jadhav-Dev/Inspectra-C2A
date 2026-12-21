@@ -1,4 +1,10 @@
 import type { SerializedApproval } from "../agents/approval.ts";
+import type {
+  CompactionStats,
+  ConversationTurn,
+  TodoListState,
+  VerificationReport,
+} from "../agents/harness-core";
 import type { SandboxFileChange, SandboxRuntime } from "../agents/sandbox";
 import type { Plan } from "../plan/types.ts";
 
@@ -11,6 +17,19 @@ export interface RouteDecision {
   suggestedTools: string[];
 }
 
+export interface HarnessStreamEvent {
+  type:
+    | "route"
+    | "context"
+    | "tool_call"
+    | "todo_update"
+    | "verification"
+    | "diff"
+    | "done"
+    | "error";
+  payload: unknown;
+}
+
 export interface HarnessRunOptions {
   codebasePath?: string;
   chatId?: string;
@@ -18,7 +37,9 @@ export interface HarnessRunOptions {
   overrideMode?: HarnessMode;
   autoApply?: boolean;
   maxSteps?: number;
+  history?: ConversationTurn[];
   onRouteDecided?: (decision: RouteDecision) => void;
+  onEvent?: (event: HarnessStreamEvent) => void;
 }
 
 export interface HarnessRunResult {
@@ -33,4 +54,7 @@ export interface HarnessRunResult {
   applied?: boolean;
   errors?: string[];
   approval?: SerializedApproval | null;
+  verification?: VerificationReport;
+  compaction?: CompactionStats;
+  todos?: TodoListState;
 }
