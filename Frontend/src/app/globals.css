@@ -1,0 +1,89 @@
+@import "tailwindcss";
+
+:root {
+  --background: #fbfaf7;
+  --surface: #ffffff;
+  --surface-soft: #f5f3ee;
+  --surface-hover: #f1efea;
+  --border: #ebe9e4;
+  --border-strong: #d9d6cf;
+  --foreground: #141414;
+  --foreground-muted: #5c5a56;
+  --foreground-subtle: #8b8a87;
+
+  /* Mode tokens harmonized to Orbit Hero glass icons */
+  --mode-ask: #2563eb;
+  --mode-ask-bg: #eff6ff;
+  --mode-plan: #7c3aed;
+  --mode-plan-bg: #f5f3ff;
+  --mode-sandbox: #15803d;
+  --mode-sandbox-bg: #f0fdf4;
+  --mode-github: #c2410c;
+  --mode-github-bg: #fff7ed;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-soft: var(--surface-soft);
+  --color-surface-hover: var(--surface-hover);
+  --color-border: var(--border);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--foreground-muted);
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+html {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+html.lenis,
+html.lenis body {
+  height: auto;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: #141414;
+  color: #fbfaf7;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #d6d3cc transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: #d6d3cc;
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}

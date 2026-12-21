@@ -1,0 +1,110 @@
+import { z } from "zod";
+import { ToolLoopAgent, stepCountIs, tool } from "ai";
+import { getAgentModel } from "../../ai";
+import { defaultAgentConfig } from "../agents/types";
+import { actionTracker } from "../agents/action_tracker";
+import { ToolExecutor } from "../agents/tool-executor";
+import { createWebTools } from "../plan/web-tools";
+
+function createAskTool(executor: ToolExecutor) {
+  return {
+    read_file: tool({
+      description: "Read the content of a file. The path is relative to the codebase root.",
+      inputSchema: z.object({
+        path: z.string().describe("The relative path to the file"),
+      }),
+      execute: async ({ path: p }) => executor.readFile(p),
+    }),
+    list_files: tool({
+      description: "List files and directories under a path.",
+      inputSchema: z.object({
+        path: z.string(),
+        recursive: z.boolean().optional().default(false),
+      }),
+      execute: async ({ path: p, recursive }) => executor.listFiles(p, recursive),
+    }),
+    search_files: tool({
+      description:
+        'Find files matching a glob pattern (e.g. "*.ts", "**/*.md"). Optional content substring filter.',
+      inputSchema: z.object({
+        root: z.string().describe("Directory to search, relative to root"),
+        pattern: z.string().describe("Glob-like pattern using * and ** (forward slashes)"),
+        content_contains: z.string().optional(),
+      }),
+      execute: async ({ root, pattern, content_contains }) =>
+        executor.searchFiles(root, pattern, content_contains),
+    }),
+    list_skills: tool({
+      description:
+        "List absolute paths to SKILL.md files under configured skill directories (Cursor / Claude).",
+      inputSchema: z.object({}),
+      execute: async () => executor.listSkills(),
+    }),
+    read_skill: tool({
+      description:
+        "Read a SKILL.md file. Path must be absolute and under skill roots, or use a path returned by list_skills.",
+      inputSchema: z.object({
+        path: z.string(),
+      }),
+      execute: async ({ path: p }) => executor.readSkill(p),
+    }),
+    analyze_codebase: tool({
+      description: "Summarize structure: file counts, size, extensions. Read-only.",
+      inputSchema: z.object({
+        path: z.string().default("."),
+      }),
+      execute: async ({ path: p }) => executor.analyzeCodebase(p),
+    }),
+  };
+}
+
+export interface AskQueryOptions {
+  codebasePath?: string;
+  maxSteps?: number;
+}
+
+export interface AskQueryResult {
+  question: string;
+  answer: string;
+}
+
+export async function runAskQuery(
+  question: string,
+  options: AskQueryOptions = {},
+): Promise<AskQueryResult> {
+  const config = defaultAgentConfig();
+  if (options.codebasePath) {
+    config.codebasePath = options.codebasePath;
+  }
+  config.tools.allowFileModification = false;
+  config.tools.allowShellExecution = false;
+  config.tools.allowFolderCreation = false;
+  config.tools.allowFileCreation = false;
+
+  const tracker = new actionTracker();
+  const executor = new ToolExecutor(tracker, config);
+  const tools = {
+    ...createAskTool(executor),
+    ...(process.env.FIRECRAWL_API_KEY ? createWebTools(tracker) : {}),
+  };
+
+  const agent = new ToolLoopAgent({
+    model: await getAgentModel(),
+    stopWhen: stepCountIs(options.maxSteps ?? 10),
+    instructions: [
+      "You are Inspectra in ASK mode (read-only).",
+      `Workspace root: ${config.codebasePath}`,
+      "Answer clearly and concisely without modifying files.",
+    ].join("\n"),
+    tools,
+  });
+
+  const result = await agent.generate({
+    prompt: question.trim(),
+  });
+
+  return {
+    question: question.trim(),
+    answer: result.text?.trim() || "No answer generated.",
+  };
+}
