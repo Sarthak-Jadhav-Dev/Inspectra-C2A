@@ -4,11 +4,20 @@ import { requireAuth, type AuthenticatedRequest } from "../middleware/auth.ts";
 import { ChatModel } from "../models/Chat.ts";
 import { MessageModel } from "../models/Message.ts";
 import { ProjectModel } from "../models/Project.ts";
+import { UserKeyModel } from "../models/UserKey.ts";
 import { callEngine } from "../services/engineProxy.ts";
+import { decryptSecret } from "../utils/crypto.ts";
 
 const createChatSchema = z.object({
   title: z.string().min(1).max(200).optional(),
   projectId: z.string().optional(),
+});
+
+const byokConfigSchema = z.object({
+  provider: z.enum(["openrouter", "openai", "anthropic", "google", "custom"]),
+  model: z.string().min(1),
+  apiKey: z.string().min(1),
+  baseUrl: z.string().url().optional(),
 });
 
 const sendMessageSchema = z.object({
@@ -16,7 +25,45 @@ const sendMessageSchema = z.object({
   overrideMode: z.enum(["ask", "plan", "sandbox", "github"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  byokKeyId: z.string().optional(),
+  byokConfig: byokConfigSchema.optional(),
 });
+
+async function resolveByokForUser(
+  userId: string,
+  parsed: z.infer<typeof sendMessageSchema>,
+) {
+  // 1. Local browser key sent directly per-request (never persisted in MongoDB)
+  if (parsed.byokConfig) {
+    return parsed.byokConfig;
+  }
+
+  // 2. Specific encrypted MongoDB key OR user's default encrypted key
+  const filter = parsed.byokKeyId
+    ? { _id: parsed.byokKeyId, userId }
+    : { userId, isDefault: true };
+
+  const keyDoc = await UserKeyModel.findOne(filter).select(
+    "+encryptedKey +iv +authTag",
+  );
+  if (!keyDoc) return undefined;
+
+  const apiKey = decryptSecret({
+    ciphertext: keyDoc.encryptedKey,
+    iv: keyDoc.iv,
+    authTag: keyDoc.authTag,
+  });
+
+  keyDoc.lastUsedAt = new Date();
+  await keyDoc.save();
+
+  return {
+    provider: keyDoc.provider,
+    model: keyDoc.model,
+    apiKey,
+    ...(keyDoc.baseUrl ? { baseUrl: keyDoc.baseUrl } : {}),
+  };
+}
 
 export const chatsRouter = Router();
 chatsRouter.use(requireAuth);
@@ -132,6 +179,8 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
       content: parsed.query,
     });
 
+    const byok = await resolveByokForUser(req.user!.sub, parsed);
+
     const engineRes = await callEngine<Record<string, any>>({
       user: { id: req.user!.sub, email: req.user!.email },
       method: "POST",
@@ -144,6 +193,7 @@ chatsRouter.post("/:id/messages", async (req: AuthenticatedRequest, res, next) =
         autoApply: parsed.autoApply,
         maxSteps: parsed.maxSteps,
         history,
+        ...(byok ? { byok } : {}),
       },
     });
 

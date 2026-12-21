@@ -234,3 +234,52 @@ export interface SandboxImagesResponse {
   recommended: RecommendedImage[];
   images: DockerImageInfo[];
 }
+
+export type ByokProvider =
+  | "openrouter"
+  | "openai"
+  | "anthropic"
+  | "google"
+  | "custom";
+
+export interface ProviderCatalogEntry {
+  id: ByokProvider;
+  label: string;
+  defaultModel: string;
+  placeholderKey: string;
+  requiresBaseUrl?: boolean;
+  models: string[];
+}
+
+export interface CloudByokKey {
+  id: string;
+  label: string;
+  provider: ByokProvider;
+  model: string;
+  baseUrl: string | null;
+  keyPreview: string;
+  isDefault: boolean;
+  storage: "cloud";
+  lastUsedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LocalByokKey {
+  id: string;
+  label: string;
+  provider: ByokProvider;
+  model: string;
+  apiKey: string;
+  baseUrl: string | null;
+  keyPreview: string;
+  storage: "local";
+  createdAt: string;
+}
+
+export interface ByokRuntimePayload {
+  provider: ByokProvider;
+  model: string;
+  apiKey: string;
+  baseUrl?: string;
+}

@@ -10,6 +10,7 @@ import {
   FolderGit2,
   FolderPlus,
   GitBranch,
+  KeyRound,
   ListChecks,
   LogOut,
   MessageSquare,
@@ -22,24 +23,33 @@ import {
   X,
 } from "lucide-react";
 import { DiffView } from "@/components/DiffView";
+import { ModelsTab } from "@/components/ModelsTab";
 import { SandboxesTab } from "@/components/SandboxesTab";
 import { PulseDots } from "@/components/ui/pulse-dots-loader";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import {
+  getActiveByokRef,
+  loadLocalByokKeys,
+  setActiveByokRef,
+} from "@/lib/byok";
 import type {
   ApiKeyInfo,
   Chat,
   ChatMessage,
+  CloudByokKey,
   GitCommandResult,
   GithubIssue,
   GithubPR,
   HarnessMode,
+  LocalByokKey,
   PendingApproval,
   Plan,
   Project,
+  ProviderCatalogEntry,
 } from "@/lib/types";
 
-type Tab = "chat" | "approvals" | "sandboxes" | "github" | "stats";
+type Tab = "chat" | "approvals" | "sandboxes" | "keys" | "github" | "stats";
 
 const MODE_META: Record<
   HarnessMode,
@@ -92,6 +102,12 @@ export default function WorkspacePage() {
   const [statsLoading, setStatsLoading] = useState(false);
   const [approvalsLoading, setApprovalsLoading] = useState(false);
 
+  const [providers, setProviders] = useState<ProviderCatalogEntry[]>([]);
+  const [cloudByokKeys, setCloudByokKeys] = useState<CloudByokKey[]>([]);
+  const [localByokKeys, setLocalByokKeys] = useState<LocalByokKey[]>([]);
+  const [activeByokRef, setActiveByokRefState] = useState<string | null>(null);
+  const [byokLoading, setByokLoading] = useState(false);
+
   const activeProject = projects.find((p) => p._id === activeProjectId) ?? null;
 
   useEffect(() => {
@@ -132,11 +148,52 @@ export default function WorkspacePage() {
     }
   }, []);
 
+  const loadByok = useCallback(async () => {
+    setByokLoading(true);
+    setLocalByokKeys(loadLocalByokKeys());
+    setActiveByokRefState(getActiveByokRef());
+    try {
+      const [cloudRes, provRes] = await Promise.allSettled([
+        api.keys.list(),
+        api.engine.modelProviders(),
+      ]);
+      if (cloudRes.status === "fulfilled") {
+        setCloudByokKeys(cloudRes.value.keys);
+        if (!getActiveByokRef()) {
+          const def = cloudRes.value.keys.find((k) => k.isDefault);
+          if (def) {
+            setActiveByokRef(`cloud:${def.id}`);
+            setActiveByokRefState(`cloud:${def.id}`);
+          }
+        }
+      }
+      if (provRes.status === "fulfilled") {
+        setProviders(provRes.value.providers);
+      }
+    } finally {
+      setByokLoading(false);
+    }
+  }, []);
+
+  const handleSelectActiveByok = useCallback(async (ref: string | null) => {
+    setActiveByokRef(ref);
+    setActiveByokRefState(ref);
+    if (ref?.startsWith("cloud:")) {
+      const id = ref.slice("cloud:".length);
+      try {
+        await api.keys.select(id);
+      } catch {
+        // Non-fatal
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!user) return;
     void loadProjects();
     void loadApprovals();
-  }, [user, loadProjects, loadApprovals]);
+    void loadByok();
+  }, [user, loadProjects, loadApprovals, loadByok]);
 
   useEffect(() => {
     if (!user) return;
@@ -262,9 +319,36 @@ export default function WorkspacePage() {
         setActiveChatId(chatId);
       }
 
+      let byokKeyId: string | undefined;
+      let byokConfig:
+        | {
+            provider: LocalByokKey["provider"];
+            model: string;
+            apiKey: string;
+            baseUrl?: string;
+          }
+        | undefined;
+
+      if (activeByokRef?.startsWith("cloud:")) {
+        byokKeyId = activeByokRef.slice("cloud:".length);
+      } else if (activeByokRef?.startsWith("local:")) {
+        const localId = activeByokRef.slice("local:".length);
+        const found = localByokKeys.find((k) => k.id === localId);
+        if (found) {
+          byokConfig = {
+            provider: found.provider,
+            model: found.model,
+            apiKey: found.apiKey,
+            ...(found.baseUrl ? { baseUrl: found.baseUrl } : {}),
+          };
+        }
+      }
+
       const res = await api.chats.sendMessage(chatId, {
         query: trimmed,
         overrideMode: overrideMode === "auto" ? undefined : overrideMode,
+        ...(byokKeyId ? { byokKeyId } : {}),
+        ...(byokConfig ? { byokConfig } : {}),
       });
 
       setQuery("");
@@ -351,6 +435,7 @@ export default function WorkspacePage() {
               ["chat", "Chat", MessageSquare],
               ["approvals", "Approvals", ShieldAlert],
               ["sandboxes", "Sandboxes", Box],
+              ["keys", "Keys", KeyRound],
               ["github", "GitHub", GitBranch],
               ["stats", "Stats", Activity],
             ] as const
@@ -758,23 +843,45 @@ export default function WorkspacePage() {
                       {chatError}
                     </div>
                   )}
-                  <div className="flex flex-wrap items-center gap-1.5 mb-2.5">
-                    {(["auto", "ask", "plan", "sandbox", "github"] as const).map(
-                      (m) => (
-                        <button
-                          key={m}
-                          type="button"
-                          onClick={() => setOverrideMode(m)}
-                          className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
-                            overrideMode === m
-                              ? "bg-[#141414] text-white"
-                              : "bg-white text-[#5c5a56] border border-[#ebe9e4] hover:bg-[#f1efea]"
-                          }`}
-                        >
-                          {m === "auto" ? "Auto-route" : MODE_META[m].label}
-                        </button>
-                      ),
-                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(["auto", "ask", "plan", "sandbox", "github"] as const).map(
+                        (m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setOverrideMode(m)}
+                            className={`rounded-full px-3 py-1 text-[12px] font-medium transition-colors cursor-pointer ${
+                              overrideMode === m
+                                ? "bg-[#141414] text-white"
+                                : "bg-white text-[#5c5a56] border border-[#ebe9e4] hover:bg-[#f1efea]"
+                            }`}
+                          >
+                            {m === "auto" ? "Auto-route" : MODE_META[m].label}
+                          </button>
+                        ),
+                      )}
+                    </div>
+                    <select
+                      aria-label="Active BYOK model"
+                      value={activeByokRef ?? ""}
+                      onChange={(e) =>
+                        void handleSelectActiveByok(e.target.value || null)
+                      }
+                      className="h-7 max-w-52 rounded-full border border-[#ebe9e4] bg-white px-3 font-mono text-[11px] text-[#3a3936] focus:outline-none focus:border-[#141414] cursor-pointer"
+                    >
+                      <option value="">Default (Engine env)</option>
+                      {cloudByokKeys.map((k) => (
+                        <option key={k.id} value={`cloud:${k.id}`}>
+                          [DB] {k.model}
+                        </option>
+                      ))}
+                      {localByokKeys.map((k) => (
+                        <option key={k.id} value={`local:${k.id}`}>
+                          [Local] {k.model}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <form
                     onSubmit={handleSend}
@@ -918,6 +1025,19 @@ export default function WorkspacePage() {
             <SandboxesTab
               activeProject={activeProject}
               activeChatId={activeChatId}
+            />
+          )}
+
+          {tab === "keys" && (
+            <ModelsTab
+              providers={providers}
+              cloudKeys={cloudByokKeys}
+              localKeys={localByokKeys}
+              activeKeyRef={activeByokRef}
+              loading={byokLoading}
+              onSelectActive={handleSelectActiveByok}
+              onLocalKeysChange={setLocalByokKeys}
+              onRefreshCloudKeys={loadByok}
             />
           )}
 

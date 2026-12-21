@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import cors from "cors";
 import { z } from "zod";
 import { requireEngineAuth } from "./auth.ts";
+import { PROVIDER_CATALOG, runWithModelConfig } from "../ai";
 import {
   applyPendingApproval,
   getPendingApproval,
@@ -37,6 +38,15 @@ import { routeQuery, runHarnessQuery } from "../modes/harness";
 import { runPlanCreate, runPlanExecute } from "../modes/plan/orcharstrator.ts";
 import { listApiKeys } from "../modes/stats/handler.ts";
 
+const byokSchema = z
+  .object({
+    provider: z.enum(["openrouter", "openai", "anthropic", "google", "custom"]),
+    model: z.string().min(1),
+    apiKey: z.string().min(1),
+    baseUrl: z.string().url().optional(),
+  })
+  .optional();
+
 const querySchema = z.object({
   query: z.string().min(1),
   codebasePath: z.string().optional(),
@@ -45,6 +55,7 @@ const querySchema = z.object({
   overrideMode: z.enum(["ask", "plan", "sandbox", "github"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  byok: byokSchema,
   history: z
     .array(
       z.object({
@@ -63,12 +74,14 @@ const goalSchema = z.object({
   runtime: z.enum(["temp", "docker"]).optional(),
   autoApply: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  byok: byokSchema,
 });
 
 const askSchema = z.object({
   question: z.string().min(1),
   codebasePath: z.string().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  byok: byokSchema,
 });
 
 const planExecuteSchema = z.object({
@@ -91,6 +104,7 @@ const planExecuteSchema = z.object({
   runtime: z.enum(["temp", "docker"]).optional(),
   autoApply: z.boolean().optional(),
   maxStepsPerPlanStep: z.number().int().positive().max(100).optional(),
+  byok: byokSchema,
 });
 
 const githubSchema = z.object({
@@ -101,6 +115,7 @@ const githubSchema = z.object({
   chatId: z.string().optional(),
   useSandbox: z.boolean().optional(),
   maxSteps: z.number().int().positive().max(100).optional(),
+  byok: byokSchema,
 });
 
 const approveBodySchema = z
@@ -135,12 +150,21 @@ export function createApp() {
   // Require valid Engine JWT signed by Backend for all /api/* routes
   app.use("/api", requireEngineAuth);
 
+  // BYOK Provider catalog
+  app.get("/api/models/providers", (_req, res) => {
+    res.json({ providers: PROVIDER_CATALOG });
+  });
+
   // Harness (auto-router + dispatcher)
   app.post(
     "/api/harness/route",
     asyncHandler(async (req, res) => {
-      const parsed = z.object({ query: z.string().min(1) }).parse(req.body);
-      const decision = await routeQuery(parsed.query);
+      const parsed = z
+        .object({ query: z.string().min(1), byok: byokSchema })
+        .parse(req.body);
+      const decision = await runWithModelConfig(parsed.byok, () =>
+        routeQuery(parsed.query),
+      );
       res.json(decision);
     }),
   );
@@ -149,15 +173,17 @@ export function createApp() {
     "/api/harness",
     asyncHandler(async (req, res) => {
       const parsed = querySchema.parse(req.body);
-      const result = await runHarnessQuery(parsed.query, {
-        codebasePath: parsed.codebasePath,
-        chatId: parsed.chatId,
-        runtime: parsed.runtime,
-        overrideMode: parsed.overrideMode,
-        autoApply: parsed.autoApply,
-        maxSteps: parsed.maxSteps,
-        history: parsed.history,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runHarnessQuery(parsed.query, {
+          codebasePath: parsed.codebasePath,
+          chatId: parsed.chatId,
+          runtime: parsed.runtime,
+          overrideMode: parsed.overrideMode,
+          autoApply: parsed.autoApply,
+          maxSteps: parsed.maxSteps,
+          history: parsed.history,
+        }),
+      );
       res.json(result);
     }),
   );
@@ -182,16 +208,18 @@ export function createApp() {
     };
 
     try {
-      const result = await runHarnessQuery(parsed.query, {
-        codebasePath: parsed.codebasePath,
-        chatId: parsed.chatId,
-        runtime: parsed.runtime,
-        overrideMode: parsed.overrideMode,
-        autoApply: parsed.autoApply,
-        maxSteps: parsed.maxSteps,
-        history: parsed.history,
-        onEvent: (evt) => sendEvent(evt.type, evt.payload),
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runHarnessQuery(parsed.query, {
+          codebasePath: parsed.codebasePath,
+          chatId: parsed.chatId,
+          runtime: parsed.runtime,
+          overrideMode: parsed.overrideMode,
+          autoApply: parsed.autoApply,
+          maxSteps: parsed.maxSteps,
+          history: parsed.history,
+          onEvent: (evt) => sendEvent(evt.type, evt.payload),
+        }),
+      );
       sendEvent("done", result);
     } catch (err) {
       sendEvent("error", {
@@ -222,10 +250,12 @@ export function createApp() {
     "/api/ask",
     asyncHandler(async (req, res) => {
       const parsed = askSchema.parse(req.body);
-      const result = await runAskQuery(parsed.question, {
-        codebasePath: parsed.codebasePath,
-        maxSteps: parsed.maxSteps,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runAskQuery(parsed.question, {
+          codebasePath: parsed.codebasePath,
+          maxSteps: parsed.maxSteps,
+        }),
+      );
       res.json(result);
     }),
   );
@@ -235,7 +265,9 @@ export function createApp() {
     "/api/plan",
     asyncHandler(async (req, res) => {
       const parsed = goalSchema.parse(req.body);
-      const plan = await runPlanCreate(parsed.goal, parsed.codebasePath);
+      const plan = await runWithModelConfig(parsed.byok, () =>
+        runPlanCreate(parsed.goal, parsed.codebasePath),
+      );
       res.json(plan);
     }),
   );
@@ -244,14 +276,16 @@ export function createApp() {
     "/api/plan/execute",
     asyncHandler(async (req, res) => {
       const parsed = planExecuteSchema.parse(req.body);
-      const result = await runPlanExecute(parsed.plan, {
-        codebasePath: parsed.codebasePath,
-        chatId: parsed.chatId,
-        runtime: parsed.runtime,
-        selectedStepIds: parsed.selectedStepIds,
-        autoApply: parsed.autoApply,
-        maxStepsPerPlanStep: parsed.maxStepsPerPlanStep,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runPlanExecute(parsed.plan, {
+          codebasePath: parsed.codebasePath,
+          chatId: parsed.chatId,
+          runtime: parsed.runtime,
+          selectedStepIds: parsed.selectedStepIds,
+          autoApply: parsed.autoApply,
+          maxStepsPerPlanStep: parsed.maxStepsPerPlanStep,
+        }),
+      );
       res.json(result);
     }),
   );
@@ -261,13 +295,15 @@ export function createApp() {
     "/api/agent",
     asyncHandler(async (req, res) => {
       const parsed = goalSchema.parse(req.body);
-      const result = await runAgentTask(parsed.goal, {
-        codebasePath: parsed.codebasePath,
-        chatId: parsed.chatId,
-        runtime: parsed.runtime,
-        autoApply: parsed.autoApply,
-        maxSteps: parsed.maxSteps,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runAgentTask(parsed.goal, {
+          codebasePath: parsed.codebasePath,
+          chatId: parsed.chatId,
+          runtime: parsed.runtime,
+          autoApply: parsed.autoApply,
+          maxSteps: parsed.maxSteps,
+        }),
+      );
       res.json(result);
     }),
   );
@@ -277,13 +313,15 @@ export function createApp() {
     "/api/sandbox",
     asyncHandler(async (req, res) => {
       const parsed = goalSchema.parse(req.body);
-      const result = await runSandboxAgent({
-        goal: parsed.goal,
-        sourcePath: parsed.codebasePath,
-        chatId: parsed.chatId,
-        runtime: parsed.runtime,
-        maxSteps: parsed.maxSteps,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runSandboxAgent({
+          goal: parsed.goal,
+          sourcePath: parsed.codebasePath,
+          chatId: parsed.chatId,
+          runtime: parsed.runtime,
+          maxSteps: parsed.maxSteps,
+        }),
+      );
       res.json(result);
     }),
   );
@@ -293,15 +331,17 @@ export function createApp() {
     "/api/github",
     asyncHandler(async (req, res) => {
       const parsed = githubSchema.parse(req.body);
-      const result = await runGithubAgent({
-        goal: parsed.goal,
-        owner: parsed.owner,
-        repo: parsed.repo,
-        cwd: parsed.cwd,
-        chatId: parsed.chatId,
-        useSandbox: parsed.useSandbox,
-        maxSteps: parsed.maxSteps,
-      });
+      const result = await runWithModelConfig(parsed.byok, () =>
+        runGithubAgent({
+          goal: parsed.goal,
+          owner: parsed.owner,
+          repo: parsed.repo,
+          cwd: parsed.cwd,
+          chatId: parsed.chatId,
+          useSandbox: parsed.useSandbox,
+          maxSteps: parsed.maxSteps,
+        }),
+      );
       res.json(result);
     }),
   );

@@ -6,6 +6,7 @@ import { env } from "./config/env.ts";
 import { authRouter } from "./routes/auth.ts";
 import { chatsRouter } from "./routes/chats.ts";
 import { engineProxyRouter } from "./routes/engineProxy.ts";
+import { keysRouter } from "./routes/keys.ts";
 import { projectsRouter } from "./routes/projects.ts";
 
 export function createApp() {
@@ -35,6 +36,7 @@ export function createApp() {
   // Authenticated domain routes
   app.use("/api/projects", projectsRouter);
   app.use("/api/chats", chatsRouter);
+  app.use("/api/keys", keysRouter);
 
   // Authenticated JWT proxy to Engine module
   app.use("/api/engine", engineProxyRouter);

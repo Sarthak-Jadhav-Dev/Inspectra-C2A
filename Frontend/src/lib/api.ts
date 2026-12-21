@@ -1,7 +1,10 @@
 import type {
   ApiKeyInfo,
+  ByokProvider,
+  ByokRuntimePayload,
   Chat,
   ChatMessage,
+  CloudByokKey,
   GitCommandResult,
   GithubIssue,
   GithubPR,
@@ -9,6 +12,7 @@ import type {
   PendingApproval,
   Plan,
   Project,
+  ProviderCatalogEntry,
   SandboxImagesResponse,
   SandboxInfo,
   SandboxRuntime,
@@ -144,6 +148,8 @@ export const api = {
         overrideMode?: HarnessMode;
         autoApply?: boolean;
         maxSteps?: number;
+        byokKeyId?: string;
+        byokConfig?: ByokRuntimePayload;
       },
     ) =>
       apiFetch<{
@@ -161,7 +167,35 @@ export const api = {
       }),
   },
 
+  keys: {
+    list: () => apiFetch<{ keys: CloudByokKey[] }>("/api/keys"),
+    create: (body: {
+      label: string;
+      provider: ByokProvider;
+      model: string;
+      apiKey: string;
+      baseUrl?: string;
+      isDefault?: boolean;
+    }) =>
+      apiFetch<{ key: CloudByokKey }>("/api/keys", {
+        method: "POST",
+        body: JSON.stringify(body),
+      }),
+    select: (id: string) =>
+      apiFetch<{ key: CloudByokKey }>(`/api/keys/${id}/select`, {
+        method: "POST",
+      }),
+    remove: (id: string) =>
+      apiFetch<{ deleted: boolean }>(`/api/keys/${id}`, {
+        method: "DELETE",
+      }),
+  },
+
   engine: {
+    modelProviders: () =>
+      apiFetch<{ providers: ProviderCatalogEntry[] }>(
+        "/api/engine/models/providers",
+      ),
     approvals: () =>
       apiFetch<{ approvals: PendingApproval[] }>("/api/engine/approvals"),
     getApproval: (id: string) =>

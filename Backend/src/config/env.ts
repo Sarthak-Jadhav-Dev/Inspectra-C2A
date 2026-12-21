@@ -10,6 +10,10 @@ export const env = {
     process.env.JWT_SECRET ??
     "inspectra-dev-engine-jwt-secret-change-in-prod",
   engineJwtExpiresIn: process.env.ENGINE_JWT_EXPIRES_IN ?? "5m",
+  byokEncryptionKey:
+    process.env.BYOK_ENCRYPTION_KEY ??
+    process.env.JWT_SECRET ??
+    "inspectra-dev-byok-encryption-key-change-in-prod",
   engineUrl: (process.env.ENGINE_URL ?? "http://localhost:3001").replace(/\/+$/, ""),
   google: {
     clientId: process.env.GOOGLE_CLIENT_ID ?? "",
