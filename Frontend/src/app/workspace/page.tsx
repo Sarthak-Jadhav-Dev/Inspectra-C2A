@@ -23,6 +23,7 @@ import {
   X,
 } from "lucide-react";
 import { DiffView } from "@/components/DiffView";
+import { MetricsPanel } from "@/components/MetricsPanel";
 import { ModelsTab } from "@/components/ModelsTab";
 import { SandboxesTab } from "@/components/SandboxesTab";
 import { TelegramTab } from "@/components/TelegramTab";
@@ -1172,6 +1173,8 @@ export default function WorkspacePage() {
           {tab === "stats" && (
             <div data-lenis-prevent className="flex-1 overflow-y-auto px-6 py-8">
               <div className="mx-auto max-w-4xl">
+                <MetricsPanel />
+
                 <div className="flex items-center justify-between gap-4 mb-6">
                   <div>
                     <h1 className="font-serif text-4xl font-medium tracking-[-0.03em]">

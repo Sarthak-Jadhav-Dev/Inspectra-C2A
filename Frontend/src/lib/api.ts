@@ -5,6 +5,7 @@ import type {
   Chat,
   ChatMessage,
   CloudByokKey,
+  EngineMetrics,
   GitCommandResult,
   GithubIssue,
   GithubPR,
@@ -280,6 +281,7 @@ export const api = {
       );
     },
     statsKeys: () => apiFetch<{ keys: ApiKeyInfo[] }>("/api/engine/stats/keys"),
+    metrics: () => apiFetch<EngineMetrics>("/api/engine/metrics"),
 
     sandboxes: {
       overview: () => apiFetch<SandboxesOverview>("/api/engine/sandboxes"),

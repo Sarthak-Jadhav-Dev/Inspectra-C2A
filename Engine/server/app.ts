@@ -2,6 +2,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import cors from "cors";
 import { z } from "zod";
 import { requireEngineAuth } from "./auth.ts";
+import { collectEngineMetrics } from "./metrics.ts";
 import { PROVIDER_CATALOG, runWithModelConfig } from "../ai";
 import {
   applyPendingApproval,
@@ -406,6 +407,11 @@ export function createApp() {
       res.json({ keys });
     }),
   );
+
+  // Live Engine & Sandbox Resource Metrics (RAM, CPU, cgroup, docker stats)
+  app.get("/api/metrics", (_req, res) => {
+    res.json(collectEngineMetrics());
+  });
 
   // Approvals (review & apply/reject sandbox changes over HTTP)
   app.get("/api/approvals", (_req, res) => {

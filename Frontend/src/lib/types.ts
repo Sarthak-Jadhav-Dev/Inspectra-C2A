@@ -296,3 +296,47 @@ export interface TelegramStatus {
   lastActiveAt: string | null;
   startedAt: string | null;
 }
+
+export interface EngineMetrics {
+  timestamp: string;
+  host: {
+    platform: string;
+    arch: string;
+    cpuCount: number;
+    loadAvg: [number, number, number];
+    totalMemBytes: number;
+    freeMemBytes: number;
+    usedMemBytes: number;
+    usedMemPct: number;
+    uptimeSec: number;
+  };
+  cgroup: {
+    version: "v2" | "v1";
+    limitBytes: number;
+    usedBytes: number;
+    usedPct: number;
+  } | null;
+  process: {
+    pid: number;
+    uptimeSec: number;
+    cpuPct: number;
+    rssBytes: number;
+    heapUsedBytes: number;
+    heapTotalBytes: number;
+    externalBytes: number;
+  };
+  sandboxes: {
+    activeCount: number;
+    dockerAvailable: boolean;
+    containers: Array<{
+      id: string;
+      name: string;
+      cpuPct: string;
+      memUsage: string;
+      memPct: string;
+      netIO: string;
+      blockIO: string;
+      pids: string;
+    }>;
+  };
+}
